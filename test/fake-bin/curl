@@ -1,0 +1,77 @@
+#!/bin/sh
+
+set -eu
+
+output_file=
+data_file=
+url=
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --output)
+      output_file=$2
+      shift 2
+      ;;
+    --data-binary)
+      data_file=${2#@}
+      shift 2
+      ;;
+    --connect-timeout|--max-time|--write-out|--header|--request)
+      shift 2
+      ;;
+    --silent|--show-error|--fail)
+      shift
+      ;;
+    *)
+      url=$1
+      shift
+      ;;
+  esac
+done
+
+[ -n "$output_file" ] || { printf '%s\n' 'fake curl: missing --output' >&2; exit 2; }
+
+if [ "${FAKE_WEBBRIDGE_HTTP_STATUS:-200}" != 200 ]; then
+  printf '%s\n' '{"ok":false,"error":"synthetic HTTP failure"}' >"$output_file"
+  printf '%s' "${FAKE_WEBBRIDGE_HTTP_STATUS}"
+  exit 0
+fi
+
+case "$url" in
+  */status)
+    printf '%s\n' '{"router":true,"fleet":[{"name":"Test Profile","dir":"Profile 9","daemonUp":true,"extensionConnected":true}]}' >"$output_file"
+    ;;
+  */command)
+    [ -n "$data_file" ] || { printf '%s\n' 'fake curl: missing request body' >&2; exit 2; }
+    python3 - "$data_file" "$output_file" "${FAKE_WEBBRIDGE_LOG:?}" <<'PY'
+import json
+import sys
+
+request_path, response_path, log_path = sys.argv[1:]
+with open(request_path, encoding="utf-8") as handle:
+    payload = json.load(handle)
+with open(log_path, "a", encoding="utf-8") as handle:
+    handle.write(json.dumps(payload, ensure_ascii=False) + "\n")
+
+if payload.get("profile") != "Test Profile":
+    response = {"ok": False, "error": "wrong profile"}
+elif payload.get("action") == "find_tab":
+    args = payload.get("args", {})
+    valid = args.get("url") == "https://sis-main.hku.hk/*" and args.get("active") is True
+    response = {"type": "object", "value": {"success": valid, "tabId": 42}}
+elif payload.get("action") == "evaluate":
+    code = payload.get("args", {}).get("code", "")
+    response = {"type": "object", "value": {"received": code, "length": len(code)}}
+else:
+    response = {"ok": False, "error": "unsupported action"}
+
+with open(response_path, "w", encoding="utf-8") as handle:
+    json.dump(response, handle, ensure_ascii=False)
+PY
+    ;;
+  *)
+    printf '%s\n' '{"ok":false,"error":"unexpected URL"}' >"$output_file"
+    ;;
+esac
+
+printf '%s' 200

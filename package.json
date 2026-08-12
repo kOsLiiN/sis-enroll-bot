@@ -1,0 +1,14 @@
+{
+  "name": "sis-enroll-bot",
+  "version": "10.0.0",
+  "private": true,
+  "description": "Safety-hardened browser automation for HKU SIS enrollment",
+  "scripts": {
+    "check": "node --check enroll-bot.js && bash -n sis-bot.sh",
+    "test": "node test/enroll-bot.test.js && sh test/shell.test.sh"
+  },
+  "engines": {
+    "node": ">=14"
+  },
+  "license": "UNLICENSED"
+}
